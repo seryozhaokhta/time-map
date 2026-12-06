@@ -1,0 +1,73 @@
+// Russian names Wikidata lacks or gives in a form the map can't use,
+// translated by hand. tools/atlas/check.mjs lists those still missing.
+
+/** Items, by the English Wikipedia title of their article. */
+export const RUSSIAN = {
+  // Books
+  'Hunminjeongeum': 'Хунмин чоным',
+  'Oku no Hosomichi': 'По тропинкам Севера',
+  'Cairo Trilogy': 'Каирская трилогия',
+  'Epic of Sundiata': 'Эпос о Сундьяте',
+  'Il Canzoniere': 'Канцоньере',
+  'Godaan': 'Годан',
+  'Requiem (Anna Akhmatova)': 'Реквием',
+  'Nineteen Eighty-Four': '«1984»',
+  'Rihla': 'Рихла',
+  'History of the Peloponnesian War': 'История Пелопоннесской войны',
+  'Comentarios Reales de los Incas': 'Подлинные комментарии инков',
+  'Tartuffe': 'Тартюф',
+  'Robinson Crusoe': 'Робинзон Крузо',
+  'Encyclopédie': 'Энциклопедия',
+  'Candide': 'Кандид',
+  'The Wealth of Nations': 'Богатство народов',
+  'Frankenstein': 'Франкенштейн',
+  // People, by the name they are known by
+  'Lucretius': 'Лукреций',
+  'Cicero': 'Цицерон',
+  'Seneca the Younger': 'Сенека',
+  'Augustine of Hippo': 'Августин Блаженный',
+  'Boethius': 'Боэций',
+  'Gautama Buddha': 'Будда',
+  'Al-Biruni': 'Аль-Бируни',
+  'Machado de Assis': 'Машаду де Ассис',
+  'Mirza Ghalib': 'Мирза Галиб',
+  'Lord Byron': 'Джордж Байрон',
+  'Hafez': 'Хафиз',
+  'Raphael': 'Рафаэль',
+  'Giotto': 'Джотто',
+  'Mimar Sinan': 'Мимар Синан',
+  // Monuments
+  'Tikal Temple I': 'Храм Великого Ягуара',
+  'Süleymaniye Mosque': 'Мечеть Сулеймание',
+  'Bauhaus Dessau': 'Баухаус в Дессау',
+  'Great Pyramid of Giza': 'Пирамида Хеопса',
+  // Wars and treaties
+  'Wars of Alexander the Great': 'Походы Александра Македонского',
+  "Caesar's civil war": 'Гражданская война Цезаря',
+  'Second Sino-Japanese War': 'Японо-китайская война (1937—1945)',
+  'Chanyuan Treaty': 'Чаньюаньский договор',
+  'Treaty of Paris (1763)': 'Парижский мир (1763)',
+  'Treaty of Paris (1783)': 'Парижский мир (1783)',
+  'Treaty of Paris (1856)': 'Парижский мир (1856)',
+  'Molotov–Ribbentrop Pact': 'Пакт Молотова — Риббентропа',
+  'Helsinki Accords': 'Хельсинкский заключительный акт',
+}
+
+/** Places, by their English name in Wikidata. */
+export const PLACES = {
+  'Akkad': 'Аккад',
+  'Gela': 'Гела',
+  'Andes': 'Анды',
+  'Tanzhou': 'Таньчжоу',
+  'Kenduli Sasan': 'Кендули',
+  'Seuilly': 'Сёйи',
+  'Nepantla de Sor Juana Inés de la Cruz': 'Непантла',
+  'West Hills': 'Уэст-Хиллс',
+  'Villeblevin': 'Вильблевен',
+  'Anchiano': 'Анкиано',
+  'Ağırnas': 'Агырнас',
+  'Chibi': 'Чиби',
+  'Palashi': 'Палаши',
+  'Coyoacán': 'Койоакан',
+  'Qi': 'Ци',
+}

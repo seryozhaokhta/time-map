@@ -10,7 +10,13 @@
             <TimeMapGeography :geography="data.geography" :features="features" :polities="polities"
                 :highlight="highlighted" :occupations="occupations" :projection="projection" :land-url="landUrl"
                 :year="currentYear" :zoom="scale" :label="l(data.title) || t('worldMap')" />
-            <TimeMapLabels :labels="labels" @select="onLabelClick" />
+            <svg v-if="lifePath" class="time-map-flat__path" :viewBox="`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`"
+                preserveAspectRatio="none" aria-hidden="true">
+                <path :d="lifePath.arc" />
+                <path v-if="lifePath.places" class="time-map-flat__places" :d="lifePath.places" />
+            </svg>
+            <TimeMapLabels :labels="layout.labels" @select="onLabelClick" />
+            <TimeMapAtlas :dots="layout.dots" :zoom="scale" @select="onAtlasClick" />
             <TimeMapMarker v-for="marker in markerPositions" :key="marker.point.id" :point="marker.point"
                 :name="marker.name" :x="marker.x" :y="marker.y" :visible="marker.onMap"
                 :active="marker.point.id === story?.id" :zoom="scale" @select="selectPoint(marker.point)" />
@@ -21,23 +27,27 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { refDebounced, useElementSize } from '@vueuse/core'
-import { geoContains } from 'd3-geo'
+import { geoContains, geoPath } from 'd3-geo'
+import gsap from 'gsap'
 import { usePanZoom } from '@art-widgets/core'
+import TimeMapAtlas from './TimeMapAtlas.vue'
 import TimeMapControls from './TimeMapControls.vue'
 import TimeMapGeography from './TimeMapGeography.vue'
 import TimeMapLabels from './TimeMapLabels.vue'
 import TimeMapMarker from './TimeMapMarker.vue'
 import { createProjection, MAP_HEIGHT, MAP_WIDTH } from './geo'
 import { isWanted, markerBoxes, placeLabels, type PlacedLabel } from './labels'
+import { drawDot, layoutAtlas, pairPaths, type DrawnDot, type LifePair } from './atlasLayout'
 import { useTimeMapCore } from './useTimeMap'
 import type { LonLat } from './types'
 
+const core = useTimeMapCore()
 const {
     t, l, data, features, polities, occupations, highlighted, landUrl, currentYear, markers, labelCandidates,
-    story, selectPoint, selectState, polityAt: stateAt,
-} = useTimeMapCore()
+    story, selectPoint, selectState, polityAt: stateAt, atlasEvents, atlasOpen, selectAtlas, focusRequest,
+} = core
 
 const projection = createProjection()
 
@@ -120,6 +130,54 @@ function onLabelClick(key: string, event: MouseEvent) {
     if (polity && !dragged(event)) selectState(polity)
 }
 
+function onAtlasClick(key: string, event: MouseEvent) {
+    const found = atlasEvents.value.find((item) => item.key === key)
+    if (found && !dragged(event)) selectAtlas(found.item)
+}
+
+// ---------------------------------------------------------------- flying to a place
+
+/** Room the panel takes on the right of a wide map, px: a place flown to is centred left of it. */
+const PANEL_ROOM = 324
+
+const flight = { x: 0.5, y: 0.5, zoom: 1 }
+watch(focusRequest, (request) => {
+    const target = request && toPercent(request.at)
+    const width = contentSize.value.width
+    if (!target || !width) return
+    // Where the view is now, as the fraction of the map at its centre.
+    flight.x = (mapWidth.value / 2 - offset.value.x) / (width * scale.value)
+    flight.y = (mapHeight.value / 2 - offset.value.y) / (contentSize.value.height * scale.value)
+    flight.zoom = scale.value
+    const zoom = Math.max(scale.value, request.zoom)
+    const shift = mapWidth.value > 760 ? PANEL_ROOM / 2 / (width * zoom) : 0
+    gsap.killTweensOf(flight)
+    gsap.to(flight, {
+        x: target.x / 100 + shift,
+        y: target.y / 100,
+        zoom,
+        duration: 0.9,
+        ease: 'power2.inOut',
+        onUpdate: () => centerOn(flight.x, flight.y, flight.zoom),
+    })
+})
+onBeforeUnmount(() => gsap.killTweensOf(flight))
+
+/** From birth to death, for the open person: a great-circle arc, or the small arc of a pair set apart. */
+const lifePath = computed(() => {
+    const item = atlasOpen.value
+    if (item?.kind !== 'person' || !item.at || !item.endAt) return null
+    const pair: LifePair | null = layout.value.pair
+    if (pair) {
+        // Pixels of the zoomed map to the map's own units.
+        const zoomedWidth = Math.max(1, contentSize.value.width * scale.value)
+        const factor = MAP_WIDTH / zoomedWidth
+        return pairPaths(pair, (point) => ({ x: point.x * factor, y: point.y * factor }))
+    }
+    const arc = geoPath(projection)({ type: 'LineString', coordinates: [item.at, item.endAt] })
+    return arc ? { arc, places: '' } : null
+})
+
 // ---------------------------------------------------------------- points and names
 
 const markerPositions = computed(() => markers.value.flatMap((marker) => {
@@ -134,7 +192,7 @@ const settledOffset = refDebounced(offset, 120)
 /** Names keep this far from the edges of the view, px. */
 const EDGE = 4
 
-const labels = computed<PlacedLabel[]>(() => {
+const layout = computed<{ labels: PlacedLabel[]; dots: DrawnDot[]; pair: LifePair | null }>(() => {
     // Pixels of the zoomed map: positions are in percent of it, nudges in pixels.
     const zoomedWidth = Math.max(1, contentSize.value.width * scale.value)
     const zoomedHeight = zoomedWidth * (MAP_HEIGHT / MAP_WIDTH)
@@ -158,6 +216,23 @@ const labels = computed<PlacedLabel[]>(() => {
         height: controlsHeight.value + 8,
     })
     const view = { left: left + EDGE, top: top + EDGE, right: left + mapWidth.value - EDGE, bottom: top + mapHeight.value - EDGE }
+
+    // Atlas events go before the names of states: they are what the year is about.
+    const atlas = layoutAtlas(atlasEvents.value, (event) => {
+        const position = toPercent(event.at)
+        return position && onScreen(position)
+    }, {
+        taken,
+        view,
+        max: Math.round(24 + 16 * scale.value),
+        labels: Math.round(3 + 3 * scale.value),
+        activeId: atlasOpen.value?.id ?? null,
+        text: (event) => l(event.item.name),
+    })
+    taken.push(...atlas.boxes)
+    const dots = atlas.dots.map((dot) => drawDot(dot,
+        round((dot.x / zoomedWidth) * 100) + '%', round((dot.y / zoomedHeight) * 100) + '%', core))
+
     const shown = placeLabels(
         candidates.filter(({ label }) => isWanted(label, scale.value)).map(({ label, position }) => ({ label, ...onScreen(position) })),
         taken,
@@ -169,7 +244,7 @@ const labels = computed<PlacedLabel[]>(() => {
         },
     )
 
-    return candidates.map(({ label, position }) => {
+    const labels = candidates.map(({ label, position }) => {
         const nudge = shown.get(label.id) ?? { x: 0, y: 0 }
         return {
             id: label.id,
@@ -183,6 +258,7 @@ const labels = computed<PlacedLabel[]>(() => {
             },
         }
     })
+    return { labels, dots, pair: atlas.pair }
 })
 </script>
 
@@ -207,6 +283,38 @@ const labels = computed<PlacedLabel[]>(() => {
     position: absolute;
     inset: 0;
     transform-origin: top left;
+}
+
+.time-map-flat__path {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.time-map-flat__path .time-map-flat__places {
+    stroke-width: 3;
+    stroke-dasharray: none;
+    opacity: 0.9;
+}
+
+.time-map-flat__path path {
+    fill: none;
+    stroke: var(--aw-atlas-person);
+    stroke-width: 1;
+    stroke-dasharray: 0.1 4;
+    stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
+    opacity: 0.75;
+    animation: time-map-flat-path 0.6s var(--aw-ease) both;
+}
+
+@keyframes time-map-flat-path {
+    from {
+        opacity: 0;
+    }
 }
 
 /* A phone's frame is taller than the map's 16:9; the map's sides pan. */

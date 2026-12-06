@@ -14,7 +14,9 @@
     "typecheck": "vue-tsc --noEmit && nuxt typecheck apps/site",
     "geo:build": "node tools/geo/build.mjs",
     "geo:polities": "node --max-old-space-size=6144 tools/geo/polities.mjs && node tools/geo/check.mjs",
-    "geo:check": "node tools/geo/check.mjs"
+    "geo:check": "node tools/geo/check.mjs",
+    "atlas:build": "node tools/atlas/build.mjs && node tools/atlas/check.mjs",
+    "atlas:check": "node tools/atlas/check.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",

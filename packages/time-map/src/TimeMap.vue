@@ -17,7 +17,9 @@
             <TimeMapGlobe v-if="mode === 'globe'" />
             <TimeMapFlat v-else />
 
-            <TimeMapPanel v-if="subject" ref="panelRef" v-model:period-index="periodIndex" class="time-map__panel" :point="story"
+            <TimeMapAtlasCard v-if="subject?.kind === 'atlas'" :key="subject.item.id" ref="panelRef"
+                class="time-map__panel" :item="subject.item" @closed="onPanelClosed" />
+            <TimeMapPanel v-else-if="subject" ref="panelRef" v-model:period-index="periodIndex" class="time-map__panel" :point="story"
                 :state="subject.kind === 'state' ? { name: subject.polity.name, info: subject.info } : null"
                 :kind="chapterKind" :note="occupiedNote" :links="panelLinks" @select-period="onPeriodSelected"
                 @closed="onPanelClosed" />
@@ -25,6 +27,7 @@
 
         <YearSlider v-model="currentYear" class="time-map__slider" :min="minYear" :max="maxYear" :step="yearStep"
             :scale="data.timeScale" :ticks="data.ticks" :eras="data.eras" :ideas="data.ideas" />
+        <TimeMapYearDigest class="time-map__digest" />
         <TimeMapLegend class="time-map__legend" :kinds="featureKinds" :show-coast="!!data.geography.modernCoast"
             :show-borders="!!data.geography.borders" :show-occupation="occupations.length > 0" :credits="l(data.credits)"
             :sources="data.sources" />
@@ -35,10 +38,12 @@
 import { ref, watch } from 'vue'
 import gsap from 'gsap'
 import type { Locale, Year } from '@art-widgets/core'
+import TimeMapAtlasCard from './TimeMapAtlasCard.vue'
 import TimeMapFlat from './TimeMapFlat.vue'
 import TimeMapGlobe from './TimeMapGlobe.vue'
 import TimeMapLegend from './TimeMapLegend.vue'
 import TimeMapPanel from './TimeMapPanel.vue'
+import TimeMapYearDigest from './TimeMapYearDigest.vue'
 import YearSlider from './YearSlider.vue'
 import { useTimeMap, type TimeMapMode } from './useTimeMap'
 import type { TimeMapData } from './types'
@@ -126,6 +131,10 @@ watch(displayYear, () => {
     margin-top: 16px;
 }
 
+.time-map__digest {
+    margin-top: 14px;
+}
+
 .time-map__legend {
     margin-top: 14px;
 }
@@ -137,7 +146,8 @@ watch(displayYear, () => {
         display: contents;
     }
 
-    .time-map__slider {
+    .time-map__slider,
+    .time-map__digest {
         order: 1;
     }
 

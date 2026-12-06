@@ -50,6 +50,12 @@
   --aw-map-grid: rgba(242, 238, 230, 0.05);
   --aw-map-coast: rgba(242, 238, 230, 0.3);
   --aw-map-border: rgba(242, 238, 230, 0.45);
+  /* Atlas layers: books, people, wars and battles, treaties, monuments. Muted, so the gold of states stays first. */
+  --aw-atlas-work: #9db9d6;
+  --aw-atlas-person: #dba88c;
+  --aw-atlas-war: #d6705e;
+  --aw-atlas-treaty: #a3c79a;
+  --aw-atlas-monument: #c2b0dc;
 
   /* Dark glass for controls placed over images */
   --aw-color-scrim: rgba(10, 10, 10, 0.5);

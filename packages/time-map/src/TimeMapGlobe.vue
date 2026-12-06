@@ -13,7 +13,12 @@
             :year="currentYear" :zoom="1" :width="width" :height="height" globe :moving="moving"
             :label="l(data.title) || t('worldMap')" />
         <div class="time-map-globe__layer">
+            <svg v-if="lifePath" class="time-map-globe__path" aria-hidden="true">
+                <path :d="lifePath.arc" />
+                <path v-if="lifePath.places" class="time-map-globe__places" :d="lifePath.places" />
+            </svg>
             <TimeMapLabels :labels="labels" @select="onLabelClick" />
+            <TimeMapAtlas :dots="atlasLayout.dots" :zoom="1" @select="onAtlasClick" />
             <TimeMapMarker v-for="marker in markerPositions" :key="marker.point.id" :point="marker.point"
                 :name="marker.name" :x="marker.x" :y="marker.y" :visible="marker.visible"
                 :class="{ 'time-map-globe__behind': marker.onMap && !marker.visible }"
@@ -25,22 +30,25 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { useElementSize } from '@vueuse/core'
-import { geoContains, geoDistance, geoOrthographic } from 'd3-geo'
+import { geoContains, geoDistance, geoOrthographic, geoPath } from 'd3-geo'
 import gsap from 'gsap'
+import TimeMapAtlas from './TimeMapAtlas.vue'
 import TimeMapControls from './TimeMapControls.vue'
 import TimeMapGeography from './TimeMapGeography.vue'
 import TimeMapLabels from './TimeMapLabels.vue'
 import TimeMapMarker from './TimeMapMarker.vue'
-import { isWanted, markerBoxes, placeLabels, type PlacedLabel } from './labels'
+import { isWanted, markerBoxes, placeLabels, type Box, type PlacedLabel } from './labels'
+import { drawDot, layoutAtlas, pairPaths, type DrawnDot, type LifePair } from './atlasLayout'
 import { useTimeMapCore } from './useTimeMap'
 import type { LonLat } from './types'
 
+const core = useTimeMapCore()
 const {
     t, l, data, features, polities, occupations, highlighted, landUrl, currentYear, markers, labelCandidates,
-    story, selectPoint, selectState, polityAt,
-} = useTimeMapCore()
+    story, selectPoint, selectState, polityAt, atlasEvents, atlasOpen, selectAtlas, focusRequest,
+} = core
 
 const MIN_ZOOM = 1
 const MAX_ZOOM = 6
@@ -199,6 +207,35 @@ function onLabelClick(key: string, event: MouseEvent) {
     if (polity && !(event.detail > 0 && travelled > 5)) selectState(polity)
 }
 
+function onAtlasClick(key: string, event: MouseEvent) {
+    const found = atlasEvents.value.find((item) => item.key === key)
+    if (found && !(event.detail > 0 && travelled > 5)) selectAtlas(found.item)
+}
+
+// The globe turns the shorter way round to a place asked for.
+watch(focusRequest, (request) => {
+    if (!request) return
+    const [lon, lat] = request.at
+    gsap.killTweensOf(view)
+    gsap.to(view, {
+        lon: view.lon + ((((lon - view.lon) % 360) + 540) % 360) - 180,
+        lat: Math.min(85, Math.max(-85, lat)),
+        zoom: Math.min(MAX_ZOOM, Math.max(view.zoom, request.zoom * 0.6)),
+        duration: 1,
+        ease: 'power2.inOut',
+        onUpdate: stir,
+    })
+})
+
+/** From birth to death, for the open person: a great-circle arc clipped to the side facing us, or the small arc of a pair set apart. */
+const lifePath = computed(() => {
+    const item = atlasOpen.value
+    if (item?.kind !== 'person' || !item.at || !item.endAt) return null
+    if (atlasLayout.value.pair) return pairPaths(atlasLayout.value.pair)
+    const arc = geoPath(projection.value)({ type: 'LineString', coordinates: [item.at, item.endAt] })
+    return arc ? { arc, places: '' } : null
+})
+
 // ---------------------------------------------------------------- points and names
 
 /** Screen position of a place, px, when it faces us. */
@@ -226,6 +263,36 @@ const markerPositions = computed(() => markers.value.map((marker) => {
 const controlsRef = ref<InstanceType<typeof TimeMapControls> | null>(null)
 const { width: controlsWidth, height: controlsHeight } = useElementSize(() => controlsRef.value?.root ?? null)
 
+/** Boxes of the points and the buttons: names keep clear of them. */
+function takenBoxes(): Box[] {
+    const taken = markerPositions.value.flatMap((marker) => (marker.visible && marker.px ? markerBoxes(marker.px.x, marker.px.y, l(marker.name)) : []))
+    taken.push({ x: 12 + controlsWidth.value / 2, y: 12 + controlsHeight.value / 2, width: controlsWidth.value + 8, height: controlsHeight.value + 8 })
+    return taken
+}
+
+// Atlas events move with the globe; their names wait until it rests. Events
+// behind the globe stay where they project, hidden, so one coming round the
+// edge appears there instead of flying in.
+const atlasLayout = computed<{ dots: DrawnDot[]; boxes: Box[]; pair: LifePair | null }>(() => {
+    const settled = !moving.value && !turning.value
+    const max = Math.round(24 + 16 * view.zoom)
+    const front = atlasEvents.value.filter((event) => facing(event.at))
+    const result = layoutAtlas(front, (event) => onScreen(event.at), {
+        taken: settled ? takenBoxes() : [],
+        view: { left: EDGE, top: EDGE, right: width.value - EDGE, bottom: height.value - EDGE },
+        max,
+        labels: settled ? Math.round(3 + 4 * view.zoom) : 0,
+        activeId: atlasOpen.value?.id ?? null,
+        text: (event) => l(event.item.name),
+    })
+    const dots = result.dots.map((dot) => drawDot(dot, dot.x + 'px', dot.y + 'px', core))
+    for (const event of atlasEvents.value.filter((item) => !facing(item.at)).slice(0, max)) {
+        const [x, y] = projection.value(event.at) ?? [width.value / 2, height.value / 2]
+        dots.push(drawDot({ event, x, y, labeled: false, side: 'right', active: false }, x + 'px', y + 'px', core, true))
+    }
+    return { dots, boxes: result.boxes, pair: result.pair }
+})
+
 // Names are placed when the globe rests; while it turns they fade out.
 const placed = shallowRef<PlacedLabel[]>([])
 const labels = computed<PlacedLabel[]>(() => {
@@ -235,8 +302,7 @@ const labels = computed<PlacedLabel[]>(() => {
         const point = onScreen(label.at)
         return point ? [{ label, ...point }] : []
     })
-    const taken = markerPositions.value.flatMap((marker) => (marker.visible && marker.px ? markerBoxes(marker.px.x, marker.px.y, l(marker.name)) : []))
-    taken.push({ x: 12 + controlsWidth.value / 2, y: 12 + controlsHeight.value / 2, width: controlsWidth.value + 8, height: controlsHeight.value + 8 })
+    const taken = [...takenBoxes(), ...atlasLayout.value.boxes]
     const shown = placeLabels(
         candidates.filter(({ label }) => isWanted(label, zoom)),
         taken,
@@ -290,6 +356,37 @@ const labels = computed<PlacedLabel[]>(() => {
 .time-map-globe__layer {
     position: absolute;
     inset: 0;
+}
+
+.time-map-globe__path {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.time-map-globe__path .time-map-globe__places {
+    stroke-width: 3;
+    stroke-dasharray: none;
+    opacity: 0.9;
+}
+
+.time-map-globe__path path {
+    fill: none;
+    stroke: var(--aw-atlas-person);
+    stroke-width: 1;
+    stroke-dasharray: 0.1 4;
+    stroke-linecap: round;
+    opacity: 0.75;
+    animation: time-map-globe-path 0.6s var(--aw-ease) both;
+}
+
+@keyframes time-map-globe-path {
+    from {
+        opacity: 0;
+    }
 }
 
 /* A point behind the globe is gone at once, not fading through the sphere. */

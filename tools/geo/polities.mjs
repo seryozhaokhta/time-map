@@ -30,7 +30,6 @@
 
 import { mkdir, readFile, readdir, writeFile, access, rm } from 'node:fs/promises'
 import { inflateRawSync } from 'node:zlib'
-import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { geoArea } from 'd3-geo'
@@ -39,7 +38,8 @@ import { bounds, cleanRing, depth, distanceToPolygon, orient, pointInPolygon, po
 import { CAPITALS, CORRECTIONS, DE_JURE, DISPUTED, FILLS, OUT_DIR, RUSSIAN_NAMES, WIKIPEDIA } from './config.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const CACHE = join(tmpdir(), 'art-widgets-geo')
+// Downloads stay on the project's drive, in .cache/ (not in git).
+const CACHE = join(ROOT, '.cache', 'geo')
 /** Cliopatria release the layer is built from; a new one may rename or redraw states. */
 const CLIOPATRIA_VERSION = 'v0.2.2'
 const ZIP_URL = `https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/${CLIOPATRIA_VERSION}/cliopatria.geojson.zip`

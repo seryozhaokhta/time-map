@@ -1,21 +1,29 @@
-import { computed, inject, nextTick, provide, ref, watch, type InjectionKey } from 'vue'
+import { computed, inject, nextTick, provide, ref, shallowRef, watch, type InjectionKey } from 'vue'
 import { refDebounced } from '@vueuse/core'
 import { geoCentroid, geoContains, type GeoPermissibleObjects } from 'd3-geo'
 import { provideI18n, type Locale, type Year } from '@art-widgets/core'
 import { usePolities, type Polity, type PolityInfo } from './usePolities'
 import { featureGeometry } from './geo'
-import type TimeMapPanel from './TimeMapPanel.vue'
+import { useAtlas } from './useAtlas'
+import { eventsOf, type AtlasItem, type NearEvent } from './atlas'
 import type { LabelCandidate } from './labels'
 import type { LonLat, TimeMapData, TimeMapPeriod, TimeMapPoint } from './types'
 
 /**
  * What the panel shows: a civilization, its story open at the chapter of the
- * year (a click on its point or on one of its states), or a state that is no
- * civilization's chapter.
+ * year (a click on its point or on one of its states), a state that is no
+ * civilization's chapter, or an item of the atlas (a book, a person, a battle).
  */
 export type Subject =
     | { kind: 'civilization'; point: TimeMapPoint }
     | { kind: 'state'; polity: Polity; info: PolityInfo | null }
+    | { kind: 'atlas'; item: AtlasItem }
+
+/** A place the view is asked to fly to; a new object each time, so the same place can be asked twice. */
+export interface FocusRequest {
+    at: LonLat
+    zoom: number
+}
 
 /** How the map is drawn: flat, or as a globe. */
 export type TimeMapMode = 'flat' | 'globe'
@@ -89,6 +97,9 @@ export function useTimeMap(props: TimeMapProps, onYear: (year: Year) => void) {
 
     const mode = ref<TimeMapMode>('flat')
 
+    // The atlas follows the year once the slider pauses for a moment: a drag doesn't rebuild it on every step.
+    const atlas = useAtlas(() => props.data.atlas, displayYear, maxYear)
+
     // ------------------------------------------------------------ points
 
     function periodIndexAt(point: TimeMapPoint, at: Year): number {
@@ -156,7 +167,7 @@ export function useTimeMap(props: TimeMapProps, onYear: (year: Year) => void) {
 
     // Opening something else while the panel is open closes it first and reopens
     // it with the new subject.
-    const panelRef = ref<InstanceType<typeof TimeMapPanel> | null>(null)
+    const panelRef = ref<{ open: () => void; close: () => void } | null>(null)
     const subject = ref<Subject | null>(null)
     const periodIndex = ref(0)
     let pending: Subject | null = null
@@ -164,7 +175,7 @@ export function useTimeMap(props: TimeMapProps, onYear: (year: Year) => void) {
     function show(next: Subject) {
         subject.value = next
         if (next.kind === 'civilization') periodIndex.value = Math.max(0, periodIndexAt(next.point, currentYear.value))
-        else if (!next.info) loadInfo(next.polity)
+        else if (next.kind === 'state' && !next.info) loadInfo(next.polity)
     }
 
     function open(next: Subject) {
@@ -228,6 +239,7 @@ export function useTimeMap(props: TimeMapProps, onYear: (year: Year) => void) {
     // What is no longer on the map leaves the panel: a state that has gone, a
     // civilization past its last chapter.
     function onMapNow(item: Subject): boolean {
+        if (item.kind === 'atlas') return true
         if (item.kind === 'civilization') return isOnMap(item.point)
         return polities.value.some((polity) => polity.entity === item.polity.entity)
     }
@@ -283,7 +295,7 @@ export function useTimeMap(props: TimeMapProps, onYear: (year: Year) => void) {
     /** Wikipedia articles: the civilization's and its chapter's, or the state's. */
     const panelLinks = computed(() => {
         const current = subject.value
-        if (!current) return []
+        if (!current || current.kind === 'atlas') return []
         if (current.kind === 'state') return current.info?.wiki ? [{ text: l(current.polity.name), wiki: current.info.wiki }] : []
         const links = current.point.wiki ? [{ text: l(current.point.name), wiki: current.point.wiki }] : []
         const wiki = chapterInfo.value?.wiki
@@ -328,6 +340,46 @@ export function useTimeMap(props: TimeMapProps, onYear: (year: Year) => void) {
         if (index !== -1) periodIndex.value = index
     })
 
+    // ------------------------------------------------------------ atlas
+
+    const focusRequest = shallowRef<FocusRequest | null>(null)
+
+    /** Asks the view to fly to a place. */
+    function focusOn(at: LonLat, zoom = 4) {
+        focusRequest.value = { at, zoom }
+    }
+
+    function goToYear(next: Year) {
+        currentYear.value = clampYear(next)
+    }
+
+    /**
+     * Opens an atlas item in the panel; from a list (the year's digest, search)
+     * it also moves the map there and, if asked, the slider to its year.
+     */
+    function selectAtlas(item: AtlasItem, options: { fly?: boolean; toYear?: boolean } = {}) {
+        if (options.toYear) goToYear(item.year)
+        const at = item.at ?? item.endAt
+        if (options.fly && at) focusOn(at)
+        const current = subject.value
+        if (current?.kind === 'atlas' && current.item.id === item.id) return
+        open({ kind: 'atlas', item })
+    }
+
+    /** The atlas item open in the panel. */
+    const atlasOpen = computed(() => (subject.value?.kind === 'atlas' ? subject.value.item : null))
+
+    /** Events the views draw: those near the year, and the open item's wherever its years are. */
+    const atlasEvents = computed<NearEvent[]>(() => {
+        const near = atlas.events.value
+        const item = atlasOpen.value
+        if (!item) return near
+        const extra = eventsOf(item)
+            .filter((event) => !near.some((other) => other.key === event.key))
+            .map((event) => ({ ...event, distance: 0, nearness: 1, score: 0 }))
+        return [...near, ...extra]
+    })
+
     const core = {
         ...i18n,
         data, points, features, featureKinds, epochs, epochIndex, landUrl, seaLevelText,
@@ -336,6 +388,7 @@ export function useTimeMap(props: TimeMapProps, onYear: (year: Year) => void) {
         isOnMap, markers, labelCandidates,
         panelRef, subject, story, periodIndex, chapterKind, occupiedNote, panelLinks, highlighted,
         open, close, onPanelClosed, onPeriodSelected, selectPoint, selectState, polityAt,
+        atlas, atlasOpen, atlasEvents, selectAtlas, focusRequest, focusOn, goToYear,
     }
     provide(CORE_KEY, core)
     return core

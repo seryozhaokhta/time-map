@@ -131,6 +131,8 @@ export interface TimeMapData {
   credits?: Localized
   /** Linked sources: one short line under the map, with the credits behind "More". */
   sources?: TimeMapSource[]
+  /** URL of the atlas of culture (books, people, wars, battles, treaties) built by tools/atlas/build.mjs. */
+  atlas?: string
 }
 
 export interface TimeMapSource {

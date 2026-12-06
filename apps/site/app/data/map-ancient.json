@@ -41,6 +41,7 @@
     "modernCoast": "/geo/coast-modern.json",
     "polities": "/geo/polities/index.json"
   },
+  "atlas": "/atlas/atlas.json",
   "range": {
     "start": -10000,
     "end": 2024

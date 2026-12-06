@@ -12,7 +12,6 @@
 // Run: npm run geo:build
 
 import { mkdir, readFile, writeFile, access } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { NetCDFReader } from 'netcdfjs'
@@ -21,7 +20,8 @@ import { cleanRing, orient, ringArea, round2 as round, simplify } from './geomet
 import { EPOCHS, SEAS, LAKES, OUT_DIR } from './config.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const CACHE = join(tmpdir(), 'art-widgets-geo')
+// Downloads stay on the project's drive, in .cache/ (not in git).
+const CACHE = join(ROOT, '.cache', 'geo')
 const STRIDE = 10 // ETOPO1 is 1 arc-minute; 10 gives a 1/6 degree grid.
 const NE = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/'
 const SOURCES = {
